@@ -127,6 +127,27 @@ HKDF-SHA-256, salted with the transcript hash. Either half being
 broken in the future does not yield the session key. This is the
 construction the IETF standardised for TLS 1.3 in RFC 10024.
 
+Both halves are ephemeral, and that is a deliberate choice rather than
+an incidental one. The client generates a fresh ML-KEM key pair and a
+fresh X25519 key pair for each handshake; the server generates its own
+X25519 key pair and its own encapsulation key. The pairs are discarded
+when the handshake ends. The certificates carry signature keys only, so
+there is no long-term agreement key in the system to compromise, and
+the session-key derivation reads the transcript and the shared secret
+and nothing else.
+
+The consequence is forward secrecy against a later compromise of a
+leaf key or of the root. It is worth being precise about the reason,
+because the intuitive one is wrong: it is not that each session has a
+different transcript — the transcript is public, and an adversary has
+a copy. The transcript is a salt. The secret is the ephemeral shared
+secret, and that is what is gone.
+
+The cost is that a session cannot be resumed. A resumed session is a
+new handshake with new keys, which is the right answer and is not
+free: the X25519 exchange and the ML-KEM encapsulation are paid on
+every connection.
+
 Records are AES-256-GCM with a counter nonce and the direction label,
 sequence number and transcript digest in the additional authenticated
 data. Reordering is rejected by the sequence check; replay onto a
@@ -139,6 +160,13 @@ handshake frame coalesced with the first record in a single TCP segment
 is silently lost. The symptom is an intermittent hang, which is the
 kind of bug that survives a test suite that only runs the happy path
 once.
+
+A second one is easier to miss because the library usually catches it
+first: a peer that sends a low-order X25519 public key drives the
+classical half of the agreement to a value that peer also knows. The
+shared secret is therefore checked and a degenerate one is refused,
+rather than relying on whichever backend happens to be installed to
+reject it.
 
 ## Certificates
 

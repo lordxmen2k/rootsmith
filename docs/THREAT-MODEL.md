@@ -40,6 +40,8 @@ signature.
 | Client authentication | The same, in the other direction, in `client_verify` | `test_both_peers_agree_on_the_transcript` |
 | Replay and reordering | Sequence check plus the transcript digest in the AEAD additional data | `test_a_record_out_of_order_is_refused` |
 | In-flight modification | AEAD tag over the exact bytes | `test_a_forged_record_is_refused` |
+| Forward secrecy | The agreement keys are generated per handshake and discarded; no long-term key reaches the session-key derivation | `test_forward_secrecy.py` |
+| A degenerate agreement | A low-order Diffie-Hellman key is refused, not used | `test_a_low_order_diffie_hellman_key_is_refused` |
 
 ### Against B — the interesting case
 
@@ -118,14 +120,44 @@ is. The channel does not pad.
 **Denial of service.** There is no rate limiting, no quota, no
 proof-of-work. A peer can open a connection and send nothing.
 
-**Forward secrecy.** The session keys are derived from the static
-long-term key agreement and the transcript. Compromising a leaf key
-later does not retroactively expose past sessions, because the
-transcript differs — but there is no ephemeral-key exchange on the
-Diffie-Hellman side, so a compromised static X25519 private key
-combined with a recorded handshake would reconstruct the session. For
-long-lived static identities this is a real limitation. The obvious
-fix is an ephemeral X25519 key per handshake, which is not implemented.
+**Forward secrecy.** The session keys are derived from an agreement
+whose key pairs are generated for the handshake and discarded when it
+ends. The client generates a fresh ML-KEM key pair and a fresh X25519
+key pair; the server generates its own X25519 key pair and its own
+encapsulation key. The certificates carry signature keys only, so
+there is no long-term agreement key anywhere in the system to be
+compromised, and no long-term key is an input to the session-key
+derivation.
+
+The consequence is the ordinary one: compromising a leaf key, or the
+root, after the fact does not expose the traffic of earlier sessions.
+It is worth being precise about why, because the obvious answer is the
+wrong one. It is not that the transcript differs each time — the
+transcript is public and an adversary has a copy of it. It is that the
+transcript is only a salt. The secret in the derivation is the
+ephemeral shared secret, and that is gone.
+
+Three things do *not* follow from this, and each is a real limit.
+
+**A compromise during the handshake.** Forward secrecy protects
+sessions that are already closed. An adversary who reads a peer's
+memory while the handshake is running takes the ephemeral keys with
+it, and that session is theirs. This is the same window in which a
+compromise of the agent host reaches the keystore.
+
+**No session resumption.** Ephemeral keys cannot be resumed. A
+resumed session is a new handshake with new keys, which is the right
+answer but is not free: the cost of the X25519 exchange and the
+ML-KEM encapsulation is paid on every connection.
+
+**Data at rest has no forward secrecy, and cannot.** A sealed file is
+wrapped to a long-term recipient key. That is precisely what makes
+rewrapping possible without decrypting the payload, and it means a
+later compromise of the recipient's ML-KEM private key opens every
+file ever sealed to it. The envelope holds no ephemeral material that
+a captured value would have to match. If that matters, the mitigations
+are a shorter retention window or a per-archive recipient key — not a
+claim of forward secrecy.
 
 **Rollback of the audit log.** The chain detects alteration and
 deletion from the middle. An adversary that can rewrite the whole

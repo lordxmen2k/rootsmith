@@ -71,7 +71,10 @@ it. Nothing outside your directory needs to exist.
 implements RSCP/1: an ML-KEM-768 key agreement combined with X25519,
 both peers authenticated with certificates from your trust domain,
 records sealed with AES-256-GCM, and a transcript that both sides hash
-identically. It is deliberately small enough to read in full.
+identically. It is deliberately small enough to read in full. The
+agreement keys are generated for each handshake and thrown away when
+it ends, so a later compromise of an identity key does not expose the
+traffic of earlier sessions.
 
 **Signed intents.** `rootsmith intent` produces a structured statement
 of what is about to happen — the action, the resource, the parameters,
@@ -129,7 +132,7 @@ forgeable — which is exactly why it must never be the only one.
 
 Honest accounting, because the difference matters.
 
-**Verified by the test suite (59 tests, all passing).**
+**Verified by the test suite (71 tests, all passing).**
 
 - ML-KEM-768, ML-DSA-65 and SLH-DSA-SHA2-128s round-trip and detect
   tampering.
@@ -151,6 +154,11 @@ Honest accounting, because the difference matters.
 - A channel record corrupted in flight is refused; a record replayed out
   of order is refused; a client pinned to the wrong root is refused
   during the handshake.
+- The channel's agreement keys are generated per handshake: the same
+  identity twice derives two different session keys, and no long-term
+  key reaches the key derivation at all.
+- A peer that offers a low-order Diffie-Hellman key is refused rather
+  than allowed to collapse the classical half of the agreement.
 - Sealed data opens, fails with the wrong key, and rejects a modified
   ciphertext; rewrapping leaves the payload ciphertext byte-identical.
 - The audit chain detects alteration and deletion; the seal detects a
@@ -173,6 +181,12 @@ Honest accounting, because the difference matters.
 - **The certificate format is not X.509.** It is a deliberate choice:
   the deployed X.509 toolchains cannot sign with ML-DSA, and this
   project needs one trust domain, not a general PKI.
+- **Data at rest has no forward secrecy.** A sealed file is wrapped to
+  a long-term recipient key, because that is what makes rewrapping
+  possible without touching the payload. A later compromise of the
+  recipient's ML-KEM private key opens every file ever sealed to it.
+  The channel does not have this property; the sealed envelope does,
+  and the difference is deliberate.
 - **No independent review.** Nothing here has been audited by anyone
   but its author.
 
