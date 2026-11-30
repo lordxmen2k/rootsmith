@@ -26,6 +26,16 @@ the transcript hash. Either half being broken in the future does not
 yield the session key -- the same hybrid construction the IETF
 standardised for TLS 1.3 in RFC 10024.
 
+Both halves of the agreement are ephemeral. The client generates a
+fresh ML-KEM key pair and a fresh X25519 key pair for the handshake;
+the server generates its own X25519 key pair and its own encapsulation
+key. The pairs are discarded when the handshake ends, the certificates
+carry signature keys only, and no long-term key is an input to the
+session-key derivation. A compromise of a leaf key -- or of the root --
+after the fact therefore does not expose the traffic of earlier
+sessions. The cost is that a session cannot be resumed: a resumed
+session is a new session.
+
 The server's signature covers the transcript up to that point; the
 client's signature covers the whole transcript including the server's
 hello. A replayed handshake cannot produce a valid client signature
@@ -59,7 +69,8 @@ from typing import Dict, List, Optional, Tuple
 from . import canon
 from .kdf import hkdf as _hkdf
 from .cert import Certificate, CertificateError, verify_certificate
-from .pqc import Kem, Signer, SignerSuite, algorithm, x25519_agree
+from .pqc import (Kem, PqcError, Signer, SignerSuite, algorithm,
+                 x25519_agree)
 
 __all__ = ["Channel", "ChannelError", "ChannelConfig", "serve", "connect",
            "PROTOCOL"]
@@ -239,7 +250,10 @@ def _b64(data: bytes) -> str:
 
 def _unb64(text: str) -> bytes:
     import base64
-    return base64.b64decode(text.encode("ascii"))
+    try:
+        return base64.b64decode(text.encode("ascii"), validate=True)
+    except Exception:
+        raise ChannelError("malformed base64 in frame") from None
 
 
 # ---------------------------------------------------------------------------
@@ -273,13 +287,16 @@ def _verify_signatures(config: ChannelConfig, peer_cert: Certificate,
 
 
 def _derive_session(config: ChannelConfig, transcript: bytes,
-                     shared: bytes, role: str) -> Tuple[bytes, bytes]:
+                    shared: bytes) -> Tuple[bytes, bytes]:
     """Derive the two direction keys.
 
-    The labels are the directions, not the local role: both peers must
-    arrive at the same client-to-server key and the same
-    server-to-client key, and a role-dependent label would give the two
-    sides different answers.
+    The labels are the directions, and there is deliberately no role
+    parameter: both peers must arrive at the same client-to-server key
+    and the same server-to-client key, and a role-dependent label would
+    give the two sides different answers. Nothing else is an input --
+    in particular, no long-term identity key reaches this function, which
+    is what makes the session key independent of the keys that are
+    compromised later.
     """
     salt = bytes.fromhex(hashlib.sha256(transcript).hexdigest())
     c2s = _hkdf(shared, salt, config.transcript_label + b"|c2s")
@@ -343,7 +360,10 @@ def _client_handshake(sock: socket.socket, config: ChannelConfig
     server_kem_ct = _unb64(frame["kem_ct"])
     server_x_pub = _unb64(frame["x25519_pub"])
     kem_secret = kem.decaps(server_kem_ct, kem_pair.secret)
-    x_secret = x25519_agree(x_secret, server_x_pub)
+    try:
+        x_secret = x25519_agree(x_secret, server_x_pub)
+    except PqcError as exc:
+        raise ChannelError("key agreement failed: %s" % exc) from None
     shared = kem_secret + x_secret
 
     # the client proves possession of the key the root certifies, over a
@@ -357,7 +377,7 @@ def _client_handshake(sock: socket.socket, config: ChannelConfig
     transcript = hashlib.sha256(
         transcript + canon.canonical_bytes(client_verify)).digest()
 
-    c2s, s2c = _derive_session(config, transcript, shared, "client")
+    c2s, s2c = _derive_session(config, transcript, shared)
     channel = Channel(framer, config, "client", c2s, s2c, transcript,
                       peer_cert)
     return channel, shared
@@ -396,7 +416,10 @@ def _server_handshake(sock: socket.socket, config: ChannelConfig
         encoding=serialization.Encoding.Raw,
         format=serialization.PrivateFormat.Raw,
         encryption_algorithm=serialization.NoEncryption())
-    x_shared = x25519_agree(x_secret, client_x_pub)
+    try:
+        x_shared = x25519_agree(x_secret, client_x_pub)
+    except PqcError as exc:
+        raise ChannelError("key agreement failed: %s" % exc) from None
 
     server_hello = {
         "type": "server_hello",
@@ -429,7 +452,7 @@ def _server_handshake(sock: socket.socket, config: ChannelConfig
         transcript + canon.canonical_bytes(client_verify)).digest()
 
     shared = kem_secret + x_shared
-    c2s, s2c = _derive_session(config, transcript, shared, "server")
+    c2s, s2c = _derive_session(config, transcript, shared)
     channel = Channel(framer, config, "server", c2s, s2c, transcript,
                       client_cert)
     return channel, shared

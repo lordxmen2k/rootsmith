@@ -35,6 +35,7 @@ __all__ = [
     "ALGORITHMS",
     "KeyPair",
     "Kem",
+    "PqcError",
     "Signer",
     "SignerSuite",
     "SignerVerification",
@@ -43,6 +44,10 @@ __all__ = [
     "classical_only_permitted",
     "algorithm",
 ]
+
+
+class PqcError(Exception):
+    """Raised when key material is malformed or an exchange degenerates."""
 
 
 class PqcUnavailable(RuntimeError):
@@ -206,15 +211,37 @@ class Kem:
 
 
 def x25519_agree(own_secret: bytes, peer_public: bytes) -> bytes:
-    """Classical Diffie-Hellman, the second half of a hybrid agreement."""
+    """Classical Diffie-Hellman, the second half of a hybrid agreement.
+
+    A peer that sends a low-order public key would drive the shared
+    secret to a value that peer also knows, which would collapse the
+    classical half of the agreement to zero for every victim. The
+    result is therefore checked and a degenerate secret is refused
+    rather than used. The installed backend rejects most such keys
+    itself; the explicit check is here because the failure has to be a
+    protocol error and not an accident of which library is present.
+    """
     from cryptography.hazmat.primitives.asymmetric.x25519 import (
         X25519PrivateKey,
         X25519PublicKey,
     )
 
-    priv = X25519PrivateKey.from_private_bytes(bytes(own_secret))
-    peer = X25519PublicKey.from_public_bytes(bytes(peer_public))
-    return priv.exchange(peer)
+    try:
+        priv = X25519PrivateKey.from_private_bytes(bytes(own_secret))
+        peer = X25519PublicKey.from_public_bytes(bytes(peer_public))
+    except (ValueError, TypeError) as exc:
+        raise PqcError("malformed X25519 key material: %s" % exc) from None
+    try:
+        shared = priv.exchange(peer)
+    except ValueError:
+        raise PqcError(
+            "the peer's X25519 key yields no usable shared secret; "
+            "refusing to continue") from None
+    if not any(shared):
+        raise PqcError(
+            "the peer's X25519 key yields a degenerate shared secret; "
+            "refusing to continue")
+    return shared
 
 
 def hybrid_agree(peer_x25519_public: bytes, peer_kem_ciphertext: bytes,
