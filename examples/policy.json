@@ -1,0 +1,17 @@
+{
+  "grants": [
+    {
+      "tool": "http:GET",
+      "params": {
+        "path": {"type": "prefix", "value": "/patients/"}
+      }
+    },
+    {
+      "tool": "http:POST",
+      "params": {
+        "path": {"type": "prefix", "value": "/patients/"}
+      }
+    }
+  ],
+  "untrusted_context": []
+}

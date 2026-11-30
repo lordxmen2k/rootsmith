@@ -1,0 +1,29 @@
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# local key material and trust domains -- these must never be committed
+keys/
+*.key
+vault/
+state/
+
+# the vendored post-quantum backend, installed locally for convenience
+.vendor/
+
+# editors and operating systems
+.DS_Store
+*.swp
+*~

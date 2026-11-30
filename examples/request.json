@@ -1,0 +1,6 @@
+{
+  "method": "GET",
+  "path": "/patients/42/discharge",
+  "tool": "http:GET",
+  "params": {"path": "/patients/42/discharge"}
+}

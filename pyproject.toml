@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rootsmith"
+version = "0.1.0"
+description = "Self-hosted, quantum-safe security for people and small organisations: your own trust anchor, a post-quantum mutual channel, and an AI agent that cannot exceed its authority."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Gerald Enrique Nelson Mc Kenzie" }]
+keywords = [
+    "post-quantum cryptography", "ML-KEM", "ML-DSA", "SLH-DSA", "FIPS 203",
+    "FIPS 204", "FIPS 205", "self-hosted", "PKI", "mutual TLS", "AI agent",
+    "prompt injection", "least privilege", "reference monitor",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security :: Cryptography",
+    "Topic :: Security",
+]
+dependencies = [
+    "pqcrypto>=1.0.0",
+    "cryptography>=38.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+rootsmith = "rootsmith.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/lordxmen2k/rootsmith"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+filterwarnings = ["error::DeprecationWarning:rootsmith.*"]
